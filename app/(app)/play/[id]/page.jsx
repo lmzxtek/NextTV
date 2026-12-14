@@ -1,13 +1,14 @@
 "use client";
 
 import { useRetainedRoute } from "@/hooks/useRetainedRoute";
-import { Suspense, useState, useLayoutEffect, useRef, useCallback } from "react";
+import { Suspense, useState, useLayoutEffect, useRef, useCallback, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { useVideoData } from "@/hooks/useVideoData";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { FavoriteButton } from "@/components/FavoriteButton";
+import { copyTextToClipboard } from "@/lib/util";
 import { EpisodeList } from "@/components/EpisodeList";
 import { LoadingSpinner } from "@/components/PlayerPageLoading";
 import {
@@ -17,6 +18,8 @@ import {
   MaterialSymbolsChevronLeftRounded,
   MaterialSymbolsChevronRightRounded,
   MaterialSymbolsPlayArrowRounded,
+  MaterialSymbolsContentCopyRounded,
+  MaterialSymbolsCheckRounded,
 } from "@/components/icons";
 
 const DanmakuSearchModal = dynamic(
@@ -40,10 +43,13 @@ function PlayerContent() {
   const [episodesCollapsed, setEpisodesCollapsed] = useState(false);
   const [showDanmakuModal, setShowDanmakuModal] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState(null);
   const loadManualDanmakuRef = useRef(null);
+  const copyFeedbackTimerRef = useRef(null);
   const { videoDetail, doubanActors, loading, error } = useVideoData(id, source, setCurrentEpisodeIndex);
 
   useLayoutEffect(() => () => setShowDanmakuModal(false), []);
+  useEffect(() => () => clearTimeout(copyFeedbackTimerRef.current), []);
 
   const handleDanmakuEpisodeConfirm = useCallback((episodeId) => {
     loadManualDanmakuRef.current?.(episodeId);
@@ -52,6 +58,15 @@ function PlayerContent() {
   const handleCloseDanmakuModal = useCallback(() => {
     setShowDanmakuModal(false);
   }, []);
+
+  const handleCopyPlayUrl = useCallback(async () => {
+    const url = videoDetail?.episodes?.[currentEpisodeIndex];
+    if (!url) return;
+    const copied = await copyTextToClipboard(url);
+    setCopyFeedback({ url, text: copied ? "已复制" : "复制失败" });
+    clearTimeout(copyFeedbackTimerRef.current);
+    copyFeedbackTimerRef.current = setTimeout(() => setCopyFeedback(null), 2000);
+  }, [videoDetail, currentEpisodeIndex]);
 
   if (error) {
     const message = {
@@ -80,6 +95,8 @@ function PlayerContent() {
 
   const episodeCount = videoDetail.episodes?.length || 0;
   const episodeTitle = episodeCount === 0 ? "暂无可播放集数" : videoDetail.episodes_titles?.[currentEpisodeIndex] || (episodeCount === 1 ? "正片" : `第 ${currentEpisodeIndex + 1} 集`);
+  const playUrl = episodeCount > 0 ? videoDetail.episodes[currentEpisodeIndex] || "" : "";
+  const feedbackText = copyFeedback?.url === playUrl ? copyFeedback.text : "";
   const typeName = videoDetail.type_name || ({ movie: "电影", tv: "电视剧", short: "短剧" }[videoDetail.type] || "影片");
   const actors = doubanActors.length > 0 ? doubanActors : (videoDetail.actors || []);
 
@@ -118,6 +135,39 @@ function PlayerContent() {
                 <span>{typeName}</span>
                 {episodeCount > 1 && <span>共 {episodeCount} 集</span>}
                 <span className="rounded-md bg-surface-active px-2 py-0.5">{videoDetail.source_name || source}</span>
+              </div>
+              <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-surface-active/60 px-2.5 py-1.5 text-xs text-muted sm:px-3">
+                <span className="shrink-0">播放链接</span>
+                {playUrl ? (
+                  <a
+                    href={playUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={playUrl}
+                    data-player-shortcut-exempt
+                    className="min-w-0 max-w-full break-all font-medium text-primary-dark underline decoration-primary-dark/40 underline-offset-2 transition-colors hover:decoration-primary-dark focus-visible:ring-2 focus-visible:ring-primary-dark focus-visible:ring-offset-2 focus-visible:ring-offset-surface-light"
+                  >
+                    {playUrl}
+                  </a>
+                ) : (
+                  <span>暂无播放链接</span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyPlayUrl}
+                  disabled={!playUrl}
+                  data-player-shortcut-exempt
+                  aria-label="复制播放链接"
+                  className="ui-button min-h-8 border-0 bg-transparent px-2 text-muted hover:bg-background-light hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {feedbackText === "已复制" ? (
+                    <MaterialSymbolsCheckRounded className="text-base" aria-hidden="true" />
+                  ) : (
+                    <MaterialSymbolsContentCopyRounded className="text-base" aria-hidden="true" />
+                  )}
+                  <span className="text-xs">{feedbackText || "复制"}</span>
+                </button>
+                <span role="status" aria-live="polite" className="sr-only">{feedbackText}</span>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">

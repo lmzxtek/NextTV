@@ -5,7 +5,13 @@ import artplayerPluginDanmuku from "artplayer-plugin-danmuku";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { usePlayHistoryStore } from "@/store/usePlayHistoryStore";
 import { formatTime } from "@/lib/util";
-import { CustomHlsJsLoader, onAdFilterResult } from "@/lib/hlsLoader";
+import {
+  CustomHlsJsLoader,
+  fetchAdRanges,
+  onAdFilterResult,
+  onAdRanges,
+} from "@/lib/hlsLoader";
+import { createAdSkipController } from "@/lib/adSkip";
 import {
   bindDanmakuLoadNotices,
   replaceDanmakuLoader,
@@ -27,6 +33,11 @@ export function usePlayer({
   const skipConfigRef = useRef(useSettingsStore.getState().skipConfig);
   const lastAdNoticeRef = useRef({ signature: "", time: 0 });
   const danmakuSettingRef = useRef(null); // ArtPlayer 弹幕设置项，用于即时同步开关视觉
+  const adFilterSettingRef = useRef(null); // 去广告设置项
+  const adSkipRef = useRef(null); // 播放层面的广告时间区间跳过控制器
+  if (adSkipRef.current == null) {
+    adSkipRef.current = createAdSkipController();
+  }
   const isSwitchingEpisodeRef = useRef(false); // 标记是否正在切换剧集
   const prevEpisodeIndexRef = useRef(currentEpisodeIndex); // 记录上一次的剧集索引
   const CurrentEpisodeIndexEvent = useEffectEvent(() => {
@@ -70,6 +81,26 @@ export function usePlayer({
   };
   const savePlayProgressEvent = useEffectEvent(savePlayProgress);
 
+  // 去广告开关：保持 ref 与设置项视觉与 store 同步（loader 常驻，无需重建 HLS）
+  useEffect(() => {
+    const sync = (enabled) => {
+      blockAdEnabledRef.current = enabled;
+      if (adFilterSettingRef.current) {
+        syncDanmakuSwitch(adFilterSettingRef.current, enabled, null);
+      }
+    };
+    sync(useSettingsStore.getState().blockAdEnabled);
+    let previous = useSettingsStore.getState().blockAdEnabled;
+    return useSettingsStore.subscribe((state) => {
+      if (state.blockAdEnabled === previous) return;
+      previous = state.blockAdEnabled;
+      sync(previous);
+    });
+  }, []);
+
+  // 接收广告时间区间：HLS.js 已改写播放列表时不启用；原生 HLS 时按区间跳过
+  useEffect(() => onAdRanges((ranges) => adSkipRef.current.setRanges(ranges)), []);
+
   // 广告过滤成功后的气泡提示：同一播放列表 8 秒内只提示一次，避免重复打扰
   useEffect(() => {
     return onAdFilterResult((result) => {
@@ -79,7 +110,7 @@ export function usePlayer({
       lastAdNoticeRef.current = { signature: result.signature, time: now };
       if (artPlayerRef.current) {
         const duration = formatTime(Math.round(result.adsDuration || 0));
-        const strategy = result.heuristic ? "智能识别" : "域名规则";
+        const strategy = result.strategy || (result.heuristic ? "智能识别" : "域名规则");
         artPlayerRef.current.notice.show = `🛡️ 已过滤 ${result.adsRemoved} 个广告片段（约 ${duration}，${strategy}）`;
       }
     });
@@ -285,11 +316,20 @@ export function usePlayer({
         customType: {
           m3u8: function (video, url) {
             if (!Hls || !Hls.isSupported()) {
-              console.warn("HLS.js 不支持，降级到原生播放（去广告功能不可用）");
+              // 原生 HLS 无法改写播放列表：预取并计算广告时间区间，按时间跳过
+              console.warn("HLS.js 不支持，降级到原生播放（改用时间区间跳过广告）");
+              adSkipRef.current.setRanges([]);
+              adSkipRef.current.enable();
+              void fetchAdRanges(url).then((ranges) => {
+                adSkipRef.current.setRanges(ranges);
+                if (ranges.length) console.log("[adFilter] 原生播放已获取广告区间", ranges);
+              });
               video.src = url;
               return;
             }
 
+            // HLS.js 已通过自定义 loader 移除广告分段，无需再按时间跳过
+            adSkipRef.current.disable();
             console.log("使用 HLS.js 播放（去广告功能已启用）");
 
             if (video.hls) {
@@ -304,9 +344,8 @@ export function usePlayer({
               backBufferLength: 5,
               maxBufferSize: 80 * 1000 * 1000,
               liveSyncDurationCount: 3,
-              loader: blockAdEnabledRef.current
-                ? CustomHlsJsLoader
-                : Hls.DefaultConfig.loader,
+              // 常驻自定义 loader：开关由每次请求读取 store 决定，切换即时生效
+              loader: CustomHlsJsLoader,
             });
 
             hls.loadSource(url);
@@ -328,6 +367,12 @@ export function usePlayer({
                   default:
                     console.log("无法恢复的错误，回退到原生播放");
                     hls.destroy();
+                    // 回退后同样启用时间区间跳过，避免广告重新出现
+                    adSkipRef.current.setRanges([]);
+                    adSkipRef.current.enable();
+                    void fetchAdRanges(url).then((ranges) =>
+                      adSkipRef.current.setRanges(ranges),
+                    );
                     video.src = url;
                     break;
                 }
@@ -376,13 +421,22 @@ export function usePlayer({
             icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><text x="50%" y="50%" font-size="14" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="currentColor">AD</text></svg>',
             tooltip: blockAdEnabledRef.current ? "已开启" : "已关闭",
             switch: blockAdEnabledRef.current,
+            mounted: function (_panel, item) {
+              adFilterSettingRef.current = item;
+              syncDanmakuSwitch(
+                item,
+                useSettingsStore.getState().blockAdEnabled,
+                null,
+              );
+            },
             onSwitch: function (item) {
               const newVal = !item.switch;
               useSettingsStore.getState().setBlockAdEnabled(newVal);
+              syncDanmakuSwitch(item, newVal, null);
               if (artPlayerRef.current) {
                 artPlayerRef.current.notice.show = newVal
-                  ? "去广告已开启，刷新生效"
-                  : "去广告已关闭，刷新生效";
+                  ? "去广告已开启"
+                  : "去广告已关闭";
               }
               return newVal;
             },
@@ -537,6 +591,7 @@ export function usePlayer({
       });
 
       artPlayerRef.current.on("video:timeupdate", () => {
+        adSkipRef.current.handleTimeUpdate(artPlayerRef.current);
         const { skipConfig } = useSettingsStore.getState();
         // 自动保存数据
         const now = Date.now();

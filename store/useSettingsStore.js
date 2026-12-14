@@ -367,6 +367,14 @@ export const useSettingsStore = create(
     }),
     {
       name: "nexttv-settings",
+      version: 1,
+      // v0 存量用户持久化的 blockAdEnabled 多为 false，升级时一次性默认开启；
+      // 用户之后仍可自行关闭并按新值持久化。
+      migrate: (persistedState, version) => {
+        const state = persistedState || {};
+        if (version < 1) return {...state, blockAdEnabled: true};
+        return state;
+      },
     },
   ),
 );
