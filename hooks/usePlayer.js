@@ -5,8 +5,13 @@ import artplayerPluginDanmuku from "artplayer-plugin-danmuku";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { usePlayHistoryStore } from "@/store/usePlayHistoryStore";
 import { formatTime } from "@/lib/util";
-import { CustomHlsJsLoader } from "@/lib/hlsLoader";
-import { bindDanmakuLoadNotices, replaceDanmakuLoader } from "@/lib/artplayerDanmaku";
+import { CustomHlsJsLoader, onAdFilterResult } from "@/lib/hlsLoader";
+import {
+  bindDanmakuLoadNotices,
+  replaceDanmakuLoader,
+  subscribeDanmakuEnabled,
+  syncDanmakuSwitch,
+} from "@/lib/artplayerDanmaku";
 import { createDanmakuLoader } from "@/lib/danmakuApi";
 export function usePlayer({
   videoDetail,
@@ -20,6 +25,8 @@ export function usePlayer({
   const lastSaveTimeRef = useRef(0);
   const blockAdEnabledRef = useRef(useSettingsStore.getState().blockAdEnabled);
   const skipConfigRef = useRef(useSettingsStore.getState().skipConfig);
+  const lastAdNoticeRef = useRef({ signature: "", time: 0 });
+  const danmakuSettingRef = useRef(null); // ArtPlayer 弹幕设置项，用于即时同步开关视觉
   const isSwitchingEpisodeRef = useRef(false); // 标记是否正在切换剧集
   const prevEpisodeIndexRef = useRef(currentEpisodeIndex); // 记录上一次的剧集索引
   const CurrentEpisodeIndexEvent = useEffectEvent(() => {
@@ -63,6 +70,21 @@ export function usePlayer({
   };
   const savePlayProgressEvent = useEffectEvent(savePlayProgress);
 
+  // 广告过滤成功后的气泡提示：同一播放列表 8 秒内只提示一次，避免重复打扰
+  useEffect(() => {
+    return onAdFilterResult((result) => {
+      const now = Date.now();
+      const last = lastAdNoticeRef.current;
+      if (last.signature === result.signature && now - last.time < 8000) return;
+      lastAdNoticeRef.current = { signature: result.signature, time: now };
+      if (artPlayerRef.current) {
+        const duration = formatTime(Math.round(result.adsDuration || 0));
+        const strategy = result.heuristic ? "智能识别" : "域名规则";
+        artPlayerRef.current.notice.show = `🛡️ 已过滤 ${result.adsRemoved} 个广告片段（约 ${duration}，${strategy}）`;
+      }
+    });
+  }, []);
+
   useLayoutEffect(() => () => {
     savePlayProgressEvent();
     artPlayerRef.current?.pause();
@@ -95,6 +117,24 @@ export function usePlayer({
     }
   };
   const loadDanmakuEvent = useEffectEvent(loadDanmaku);
+
+  // 以 store 中的实际开关状态为准，即时更新播放器设置项与弹幕层
+  const applyDanmakuStateEvent = useEffectEvent((enabled) => {
+    if (enabled) loadDanmakuEvent();
+    const art = artPlayerRef.current;
+    if (!art) return;
+    syncDanmakuSwitch(
+      danmakuSettingRef.current,
+      enabled,
+      art.plugins.artplayerPluginDanmuku,
+    );
+  });
+
+  // 设置页、导入配置等外部改动也会即时反映到播放器开关，只监听开/关翻转
+  useEffect(
+    () => subscribeDanmakuEnabled(useSettingsStore, applyDanmakuStateEvent),
+    [],
+  );
 
   const switchToEpisode = () => {
     if (!videoDetail || !artPlayerRef.current) return;
@@ -303,22 +343,32 @@ export function usePlayer({
             icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M20 4H4C2.9 4 2 4.9 2 6V18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6C22 4.9 21.1 4 20 4ZM5 8H11V10H5V8ZM5 12H9V14H5V12ZM19 16H5V14H13V16H19ZM19 12H11V10H19V12ZM19 8H13V10H19V8Z" fill="currentColor"/></svg>',
             tooltip: hasEnabledDanmaku ? "已开启" : "已关闭",
             switch: hasEnabledDanmaku,
+            mounted: function (_panel, item) {
+              // 捕获设置项引用，并以 store 当前状态校准（覆盖创建期间的变更）
+              danmakuSettingRef.current = item;
+              const enabled = useSettingsStore
+                .getState()
+                .danmakuSources.some((s) => s.enabled);
+              syncDanmakuSwitch(item, enabled, null);
+            },
             onSwitch: function (item) {
               const newVal = !item.switch;
+              // 只改 store：弹幕层显隐、弹幕加载与开关视觉统一由订阅回调处理，
+              // 避免播放器内部状态与设置页状态各更新一次导致不一致
               useSettingsStore.getState().setAllDanmakuSourcesEnabled(newVal);
+              // 无弹幕源时 store 不会真正翻转，以实际状态为准回写按钮，
+              // 防止出现“开关已开但没有任何弹幕”的假状态
+              const actual = useSettingsStore
+                .getState()
+                .danmakuSources.some((s) => s.enabled);
+              syncDanmakuSwitch(item, actual, null);
               if (artPlayerRef.current) {
-                if (newVal) {
-                  // 开启弹幕：加载弹幕并显示弹幕层
-                  loadDanmakuEvent();
-                  artPlayerRef.current.plugins.artplayerPluginDanmuku.show();
-                  artPlayerRef.current.notice.show = "弹幕已开启";
-                } else {
-                  // 关闭弹幕：隐藏弹幕层
-                  artPlayerRef.current.plugins.artplayerPluginDanmuku.hide();
-                  artPlayerRef.current.notice.show = "弹幕已关闭";
-                }
+                artPlayerRef.current.notice.show =
+                  actual === newVal
+                    ? actual ? "弹幕已开启" : "弹幕已关闭"
+                    : "请先在设置中启用弹幕源";
               }
-              return newVal;
+              return actual;
             },
           },
           {
@@ -454,11 +504,14 @@ export function usePlayer({
 
       artPlayerRef.current.on("ready", () => {
         console.log("播放器就绪");
-        // 如果没有启用的弹幕源，初始隐藏弹幕层
+        // 首次进入时以 store 实际状态校准开关视觉与弹幕层，避免快照过期
         const { danmakuSources } = useSettingsStore.getState();
-        if (!danmakuSources.some((s) => s.enabled)) {
-          artPlayerRef.current.plugins.artplayerPluginDanmuku.hide();
-        }
+        const enabled = danmakuSources.some((s) => s.enabled);
+        syncDanmakuSwitch(
+          danmakuSettingRef.current,
+          enabled,
+          artPlayerRef.current.plugins.artplayerPluginDanmuku,
+        );
       });
 
       artPlayerRef.current.once("video:canplay", () => {

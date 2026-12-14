@@ -134,6 +134,13 @@ export default function Settings() {
     doubanImageProxy,
     setDoubanProxy,
     setDoubanImageProxy,
+    blockAdEnabled,
+    setBlockAdEnabled,
+    adFilterConfig,
+    setAdFilterConfig,
+    setAdFilterRules,
+    resetAdFilterConfig,
+    refreshAdFilterRules,
   } = useSettingsStore();
 
   const [activeSection, setActiveSection] = useState("video");
@@ -145,6 +152,9 @@ export default function Settings() {
   const [searchVideo, setSearchVideo] = useState("");
   const [searchDanmaku, setSearchDanmaku] = useState("");
   const [videoNotice, setVideoNotice] = useState(null);
+  const [adNotice, setAdNotice] = useState(null);
+  const [adDomainsText, setAdDomainsText] = useState(() => (adFilterConfig.customAdDomains || []).join("\n"));
+  const [safeDomainsText, setSafeDomainsText] = useState(() => (adFilterConfig.customSafeDomains || []).join("\n"));
 
   // Form state for video sources
   const [videoForm, setVideoForm] = useState({
@@ -245,6 +255,34 @@ export default function Settings() {
     }
   };
 
+  // 广告过滤：保存自定义规则（支持换行或逗号分隔）
+  const handleSaveAdRules = () => {
+    const parse = (text) =>
+      text.split(/[\n,，]/).map((item) => item.trim().toLowerCase()).filter(Boolean);
+    setAdFilterRules({
+      adDomains: parse(adDomainsText),
+      safeDomains: parse(safeDomainsText),
+    });
+    setAdNotice({ type: "success", text: "自定义规则已保存，播放时生效。" });
+  };
+
+  // 广告过滤：从远程 URL 更新规则
+  const handleRefreshAdRules = async () => {
+    setAdNotice({ type: "info", text: "正在更新远程规则…" });
+    const result = await refreshAdFilterRules();
+    if (result.ok) {
+      setAdNotice({
+        type: "success",
+        text: `远程规则已更新：广告域名 ${result.adDomains} 条，白名单 ${result.safeDomains} 条。`,
+      });
+    } else {
+      setAdNotice({
+        type: "error",
+        text: `远程规则更新失败（${result.reason}），已保留现有规则。`,
+      });
+    }
+  };
+
   // Handle export
   const handleExport = () => {
     const data = exportSettings();
@@ -274,6 +312,10 @@ export default function Settings() {
           try {
             const data = JSON.parse(event.target.result);
             importSettings(data);
+            if (data.adFilterConfig) {
+              setAdDomainsText((data.adFilterConfig.customAdDomains || []).join("\n"));
+              setSafeDomainsText((data.adFilterConfig.customSafeDomains || []).join("\n"));
+            }
             alert("配置导入成功！");
           } catch (error) {
             alert("导入失败，请检查文件格式");
@@ -319,6 +361,7 @@ export default function Settings() {
           <nav aria-label="设置分区" className="grid grid-cols-4 gap-1 md:flex md:flex-col md:gap-2">
             {[
               { id: "video", label: "视频源", shortLabel: "视频源" },
+              { id: "adfilter", label: "广告过滤", shortLabel: "去广告" },
               { id: "douban", label: "豆瓣配置", shortLabel: "豆瓣" },
               { id: "danmaku", label: "弹幕源", shortLabel: "弹幕源" },
               { id: "data", label: "数据管理", shortLabel: "数据" },
@@ -421,6 +464,210 @@ export default function Settings() {
               </div>
             )}
             <SubscriptionPanel />
+          </section>
+
+          <section id="settings-adfilter" hidden={activeSection !== "adfilter"} aria-labelledby="settings-adfilter-heading">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 id="settings-adfilter-heading" className="text-lg font-semibold">广告过滤</h2>
+                <p className="mt-1 hidden text-xs text-muted sm:block">过滤 M3U8 中的广告切片；主开关也可在播放器设置中切换。</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm("恢复默认广告过滤规则？自定义与远程规则将被清除。")) {
+                    resetAdFilterConfig();
+                    setAdDomainsText("");
+                    setSafeDomainsText("");
+                    setAdNotice({ type: "success", text: "已恢复默认广告过滤规则。" });
+                  }
+                }}
+                className="ui-button"
+                aria-label="恢复默认广告过滤规则"
+              >
+                恢复默认
+              </button>
+            </div>
+
+            {adNotice && (
+              <p
+                role={adNotice.type === "error" ? "alert" : "status"}
+                aria-live={adNotice.type === "error" ? "assertive" : "polite"}
+                aria-atomic="true"
+                className={`mt-3 rounded-lg px-3 py-2 text-xs leading-5 ${adNotice.type === "error" ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary-dark"}`}
+              >
+                {adNotice.text}
+              </p>
+            )}
+
+            <div className="mt-4 space-y-6 rounded-xl bg-surface-light p-4 sm:p-6">
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
+                <div>
+                  <label htmlFor="settings-adfilter-master" className="text-sm font-medium">启用广告过滤</label>
+                  <p id="settings-adfilter-master-help" className="mt-1 text-xs leading-5 text-muted">关闭后 HLS 播放不再经过过滤加载器。</p>
+                </div>
+                <label htmlFor="settings-adfilter-master" className="inline-flex h-11 w-10 cursor-pointer items-center">
+                  <input
+                    id="settings-adfilter-master"
+                    type="checkbox"
+                    role="switch"
+                    className="peer sr-only"
+                    checked={blockAdEnabled}
+                    aria-describedby="settings-adfilter-master-help"
+                    onChange={(e) => setBlockAdEnabled(e.target.checked)}
+                  />
+                  <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-control-border peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary-dark peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-light">
+                    <span className={`absolute left-1 top-1 size-4 rounded-full ${blockAdEnabled ? "translate-x-4 bg-on-primary" : "translate-x-0 bg-surface-light"}`} />
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
+                <div>
+                  <label htmlFor="settings-adfilter-domain" className="text-sm font-medium">域名规则匹配</label>
+                  <p className="mt-1 text-xs leading-5 text-muted">按广告/白名单域名识别分片，命中后展示“域名规则”提示。</p>
+                </div>
+                <label htmlFor="settings-adfilter-domain" className="inline-flex h-11 w-10 cursor-pointer items-center">
+                  <input
+                    id="settings-adfilter-domain"
+                    type="checkbox"
+                    role="switch"
+                    className="peer sr-only"
+                    checked={adFilterConfig.enableDomainRule}
+                    onChange={(e) => setAdFilterConfig({ enableDomainRule: e.target.checked })}
+                  />
+                  <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-control-border peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary-dark peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-light">
+                    <span className={`absolute left-1 top-1 size-4 rounded-full ${adFilterConfig.enableDomainRule ? "translate-x-4 bg-on-primary" : "translate-x-0 bg-surface-light"}`} />
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
+                <div>
+                  <label htmlFor="settings-adfilter-heuristic" className="text-sm font-medium">分组启发式识别</label>
+                  <p className="mt-1 text-xs leading-5 text-muted">按 #EXT-X-DISCONTINUITY 分组识别短广告段，命中后展示“智能识别”提示。</p>
+                </div>
+                <label htmlFor="settings-adfilter-heuristic" className="inline-flex h-11 w-10 cursor-pointer items-center">
+                  <input
+                    id="settings-adfilter-heuristic"
+                    type="checkbox"
+                    role="switch"
+                    className="peer sr-only"
+                    checked={adFilterConfig.enableHeuristicRule}
+                    onChange={(e) => setAdFilterConfig({ enableHeuristicRule: e.target.checked })}
+                  />
+                  <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-control-border peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary-dark peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-light">
+                    <span className={`absolute left-1 top-1 size-4 rounded-full ${adFilterConfig.enableHeuristicRule ? "translate-x-4 bg-on-primary" : "translate-x-0 bg-surface-light"}`} />
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="settings-adfilter-min-duration" className="mb-1 block text-sm font-medium">广告最短时长（秒）</label>
+                  <input
+                    id="settings-adfilter-min-duration"
+                    type="number"
+                    min="0"
+                    max="600"
+                    className={fieldClassName}
+                    value={adFilterConfig.minAdDuration}
+                    onChange={(e) => setAdFilterConfig({ minAdDuration: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-adfilter-max-duration" className="mb-1 block text-sm font-medium">广告最长时长（秒）</label>
+                  <input
+                    id="settings-adfilter-max-duration"
+                    type="number"
+                    min="1"
+                    max="3600"
+                    className={fieldClassName}
+                    value={adFilterConfig.maxAdDuration}
+                    onChange={(e) => setAdFilterConfig({ maxAdDuration: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-adfilter-max-segments" className="mb-1 block text-sm font-medium">单组最大分段数</label>
+                  <input
+                    id="settings-adfilter-max-segments"
+                    type="number"
+                    min="1"
+                    max="500"
+                    className={fieldClassName}
+                    value={adFilterConfig.maxConsecutiveAdSegments}
+                    onChange={(e) => setAdFilterConfig({ maxConsecutiveAdSegments: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-adfilter-max-ratio" className="mb-1 block text-sm font-medium">误杀保护阈值（0-1）</label>
+                  <input
+                    id="settings-adfilter-max-ratio"
+                    type="number"
+                    min="0.05"
+                    max="1"
+                    step="0.05"
+                    className={fieldClassName}
+                    value={adFilterConfig.maxRemovalRatio}
+                    onChange={(e) => setAdFilterConfig({ maxRemovalRatio: e.target.value })}
+                  />
+                  <p className="mt-1 text-xs leading-5 text-muted">删除时长占比超过此值时自动回退为仅域名规则。</p>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="settings-adfilter-domains" className="mb-1 block text-sm font-medium">自定义广告域名</label>
+                <textarea
+                  id="settings-adfilter-domains"
+                  rows={4}
+                  className={fieldClassName}
+                  placeholder={'每行一条，例如：\nmyad.example.com\n/ads/'}
+                  value={adDomainsText}
+                  onChange={(e) => setAdDomainsText(e.target.value)}
+                />
+                <p className="mt-1 text-xs leading-5 text-muted">按子串匹配分片 URL，不区分大小写；与内置规则合并生效。</p>
+              </div>
+
+              <div>
+                <label htmlFor="settings-adfilter-safe" className="mb-1 block text-sm font-medium">自定义白名单域名</label>
+                <textarea
+                  id="settings-adfilter-safe"
+                  rows={4}
+                  className={fieldClassName}
+                  placeholder={'每行一条，例如：\nmycdn.example.com'}
+                  value={safeDomainsText}
+                  onChange={(e) => setSafeDomainsText(e.target.value)}
+                />
+                <p className="mt-1 text-xs leading-5 text-muted">命中白名单的分片不会被域名规则判定为广告（强制广告域名除外）。</p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handleSaveAdRules} className="ui-button ui-button-primary">保存自定义规则</button>
+              </div>
+
+              <div className="border-t border-line pt-5">
+                <h3 className="text-sm font-semibold">远程规则更新</h3>
+                <p className="mt-1 text-xs leading-5 text-muted">填写返回 {"{ adDomains: [], safeDomains: [] }"} 的 JSON 地址，点击更新后与内置规则合并。失败时保留现有规则。</p>
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="url"
+                    className={fieldClassName}
+                    placeholder="https://example.com/ad-rules.json"
+                    aria-label="远程规则地址"
+                    value={adFilterConfig.remoteRulesUrl}
+                    onChange={(e) => setAdFilterConfig({ remoteRulesUrl: e.target.value })}
+                  />
+                  <button type="button" onClick={handleRefreshAdRules} disabled={!adFilterConfig.remoteRulesUrl} className="ui-button shrink-0 disabled:cursor-not-allowed disabled:opacity-60">
+                    立即更新
+                  </button>
+                </div>
+                {adFilterConfig.remoteRulesUpdatedAt > 0 && (
+                  <p className="mt-2 text-xs leading-5 text-muted">
+                    上次更新：{new Date(adFilterConfig.remoteRulesUpdatedAt).toLocaleString()} · 广告域名 {adFilterConfig.remoteAdDomains.length} 条 · 白名单 {adFilterConfig.remoteSafeDomains.length} 条
+                  </p>
+                )}
+              </div>
+            </div>
           </section>
 
           <section id="settings-douban" hidden={activeSection !== "douban"} aria-labelledby="settings-douban-heading">
