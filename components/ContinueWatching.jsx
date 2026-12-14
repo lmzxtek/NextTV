@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { formatTimeRemaining } from "@/lib/util";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useEffect, useMemo, useState } from "react";
+import { useHorizontalWheelScroll } from "@/hooks/useHorizontalWheelScroll";
 import { MaterialSymbolsPlayArrowRounded } from "@/components/icons";
 
 const UPGRADE_CACHE_TTL = 15 * 60 * 1000;
@@ -13,6 +14,7 @@ export function ContinueWatching({ playHistory }) {
   const router = useRouter();
   const videoSources = useSettingsStore((state) => state.videoSources);
   const [updatedEpisodes, setUpdatedEpisodes] = useState({});
+  const horizontalListRef = useHorizontalWheelScroll();
 
   const recentHistory = useMemo(
     () => (playHistory || []).slice(0, 6),
@@ -143,7 +145,7 @@ export function ContinueWatching({ playHistory }) {
         <span className="text-xs text-muted">{recentHistory.length > 1 ? "左右滑动查看" : "接着上次看"}</span>
       </div>
 
-      <div aria-label="最近观看的影片" tabIndex={0} className="flex gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2 snap-x snap-mandatory rounded-xl">
+      <div ref={horizontalListRef} aria-label="最近观看的影片" tabIndex={0} className="flex gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2 snap-x snap-mandatory rounded-xl">
         {recentHistory.map((record) => {
           const progress = Math.max(0, Math.min(Number(record.progress) || 0, 100));
           return (

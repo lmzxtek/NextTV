@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import { useHorizontalWheelScroll } from "@/hooks/useHorizontalWheelScroll";
 import { MovieCard } from "@/components/MovieCard";
 import { SkeletonCard } from "@/components/SkeletonCard";
 import { ContinueWatching } from "@/components/ContinueWatching";
@@ -31,6 +32,7 @@ export default function Home() {
   const [movieTags, setMovieTags] = useState([]);
   const [tvTags, setTvTags] = useState([]);
   const [showTagModal, setShowTagModal] = useState(false);
+  const horizontalListRef = useHorizontalWheelScroll();
   const pageSize = 12;
   const recommendationGridClassName = "content-grid";
 
@@ -191,7 +193,7 @@ export default function Home() {
 
         {mediaType !== "short" && (
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <div className="flex flex-1 min-w-0 gap-1 overflow-x-auto custom-scrollbar py-1" role="toolbar" aria-label="分类标签">
+            <div ref={horizontalListRef} className="flex flex-1 min-w-0 gap-1 overflow-x-auto custom-scrollbar py-1" role="toolbar" aria-label="分类标签">
               {currentTags.map((tag) => (
                 <button type="button" key={tag} onClick={() => handleTagClick(tag)} aria-pressed={tag === currentTag} className="filter-chip btn-press">{tag}</button>
               ))}

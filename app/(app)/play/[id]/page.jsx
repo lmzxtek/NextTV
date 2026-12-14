@@ -1,6 +1,7 @@
 "use client";
 
 import { useRetainedRoute } from "@/hooks/useRetainedRoute";
+import { useHorizontalWheelScroll } from "@/hooks/useHorizontalWheelScroll";
 import { Suspense, useState, useLayoutEffect, useRef, useCallback, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -44,6 +45,7 @@ function PlayerContent() {
   const [showDanmakuModal, setShowDanmakuModal] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState(null);
+  const horizontalListRef = useHorizontalWheelScroll();
   const loadManualDanmakuRef = useRef(null);
   const copyFeedbackTimerRef = useRef(null);
   const { videoDetail, doubanActors, loading, error } = useVideoData(id, source, setCurrentEpisodeIndex);
@@ -230,7 +232,7 @@ function PlayerContent() {
           {actors.length > 0 && (
             <div className="min-w-0 pt-2 xl:pt-0 xl:pl-6">
               <h2 className="flex items-baseline gap-2 text-base font-semibold text-ink">演员 <span className="text-xs font-normal text-muted">{actors.length} 位</span><span className="ml-auto text-xs font-normal text-muted">横向浏览</span></h2>
-              <ul aria-label="演员列表" tabIndex={0} data-player-shortcut-exempt className="mt-4 flex gap-4 overflow-x-auto custom-scrollbar pb-2 rounded-lg">
+              <ul ref={horizontalListRef} aria-label="演员列表" tabIndex={0} data-player-shortcut-exempt className="mt-4 flex gap-4 overflow-x-auto custom-scrollbar pb-2 rounded-lg">
                 {actors.map((actor, idx) => (
                   <li key={actor.id || idx} className="w-16 shrink-0">
                     <div className="relative w-14 h-18 overflow-hidden rounded-lg bg-surface-active border border-line">

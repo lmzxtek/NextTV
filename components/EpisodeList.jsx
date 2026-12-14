@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, useId } from "react";
+import { useHorizontalWheelScroll } from "@/hooks/useHorizontalWheelScroll";
 import * as m from "motion/react-m";
 import { pressSpring, snappySpring } from "@/lib/motion";
 import { MaterialSymbolsSwapVertRounded, MaterialSymbolsChevronRightRounded, MaterialSymbolsPlayArrowRounded } from "@/components/icons";
 
 export function EpisodeList({ episodes, episodesTitles, currentEpisodeIndex, onEpisodeClick, onCollapse }) {
   const [isReversed, setIsReversed] = useState(false);
+  const horizontalListRef = useHorizontalWheelScroll();
   const id = useId();
   const [manualPageState, setManualPageState] = useState(null);
   const pageSize = 35;
@@ -65,7 +67,7 @@ export function EpisodeList({ episodes, episodesTitles, currentEpisodeIndex, onE
       </div>
 
       {totalPages > 1 && (
-        <div aria-label="集数分组" className="px-3 py-1.5 flex gap-1 overflow-x-auto custom-scrollbar shrink-0">
+        <div ref={horizontalListRef} aria-label="集数分组" className="px-3 py-1.5 flex gap-1 overflow-x-auto custom-scrollbar shrink-0">
           {Array.from({ length: totalPages }).map((_, idx) => {
             const group = displayEpisodes.slice(idx * pageSize, (idx + 1) * pageSize);
             return (

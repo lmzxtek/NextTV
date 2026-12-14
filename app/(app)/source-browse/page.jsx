@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { pushBrowseRoute } from "@/store/useBrowseScrollStore";
 import { useBrowseScrollRestoration } from "@/hooks/useBrowseScrollRestoration";
+import { useHorizontalWheelScroll } from "@/hooks/useHorizontalWheelScroll";
 import { useRetainedRoute } from "@/hooks/useRetainedRoute";
 import { MovieCard } from "@/components/MovieCard";
 import { SkeletonCard } from "@/components/SkeletonCard";
@@ -36,6 +37,7 @@ function SourceBrowseContent() {
   const [loadedView, setLoadedView] = useState(null);
   const [videoError, setVideoError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const horizontalListRef = useHorizontalWheelScroll();
 
   const [totalPages, setTotalPages] = useState(1);
 
@@ -201,7 +203,7 @@ function SourceBrowseContent() {
 
         {activeSource && (
           <div className="flex min-w-0 items-center gap-2">
-            <div role="group" aria-label="视频分类" className="custom-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto py-1">
+            <div ref={horizontalListRef} role="group" aria-label="视频分类" className="custom-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto py-1">
               {categories.map((category) => (
                 <button
                   key={category.type_id}

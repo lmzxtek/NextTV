@@ -13,6 +13,7 @@ import { useSettingsStore } from "@/store/useSettingsStore";
 import { pushBrowseRoute } from "@/store/useBrowseScrollStore";
 import { useSearchHistoryStore } from "@/store/useSearchHistoryStore";
 import { useBrowseScrollRestoration } from "@/hooks/useBrowseScrollRestoration";
+import { useHorizontalWheelScroll } from "@/hooks/useHorizontalWheelScroll";
 import { useRetainedRoute } from "@/hooks/useRetainedRoute";
 import { searchVideos } from "@/lib/cmsApi";
 import {
@@ -28,6 +29,7 @@ export default function SearchContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
+  const horizontalListRef = useHorizontalWheelScroll();
   const typeParam = searchParams.get("type");
   const mediaType = ["movie", "tv", "short"].includes(typeParam) ? typeParam : "all";
   const [pageCount, setPageCount] = useState(1);
@@ -247,7 +249,7 @@ export default function SearchContent() {
         {query && enabledSources.length > 0 && (
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <span className="hidden sm:block text-xs text-muted shrink-0">视频源</span>
-            <div aria-label="视频源筛选" className="flex flex-1 min-w-0 gap-1 overflow-x-auto custom-scrollbar py-1">
+            <div ref={horizontalListRef} aria-label="视频源筛选" className="flex flex-1 min-w-0 gap-1 overflow-x-auto custom-scrollbar py-1">
               {enabledSources.map((source) => (
                 <button type="button" key={source.key} onClick={() => handleSourceChange(source.key)} aria-pressed={source.key === sourceFilter} className="filter-chip btn-press">{source.name}</button>
               ))}
