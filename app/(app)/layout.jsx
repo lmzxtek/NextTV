@@ -1,4 +1,5 @@
 import "../globals.css";
+import { THEME_COLORS } from "@/lib/constants";
 import { Suspense } from "react";
 import { geist, notoSansSC, notoSerifSC } from "@/app/fonts";
 import { Navbar } from "@/components/Navbar";
@@ -30,11 +31,16 @@ export const metadata = {
 };
 
 // viewportFit: cover 让页面延伸到刘海/底部手势条区域，配合 env(safe-area-inset-*) 留白
+// 明暗 media 让浏览器在水合前就用正确的系统主题色绘制标题栏；
+// 用户手动切换主题时由 ThemeSync 覆盖这些 meta。
 export const viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#f5f4f0",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_COLORS.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLORS.dark },
+  ],
   colorScheme: "light dark",
 };
 

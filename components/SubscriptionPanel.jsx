@@ -215,8 +215,8 @@ export function SubscriptionPanel({ runtime = defaultSubscriptionRuntime, Dialog
         label={editor === "new" ? "添加数据源订阅" : "编辑数据源订阅"}
         initialFocusSelector="#subscription-url"
         closeOnBackdrop={false}
-        overlayClassName="fixed inset-0 z-[60] flex items-end justify-center bg-overlay px-2 pt-4 backdrop-blur-sm sm:items-center sm:p-4"
-        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface-light p-5 text-ink shadow-floating sm:max-h-[90dvh] sm:rounded-2xl"
+        overlayClassName="fixed inset-0 z-[60] flex items-end justify-center bg-overlay px-2 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center sm:px-4 sm:pb-4"
+        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface-light px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink shadow-floating sm:max-h-[90dvh] sm:rounded-2xl"
       >
         <div className="flex shrink-0 items-center justify-between gap-3">
           <h3 className="text-lg font-semibold">{editor === "new" ? "添加数据源订阅" : "编辑数据源订阅"}</h3>
@@ -246,8 +246,8 @@ export function SubscriptionPanel({ runtime = defaultSubscriptionRuntime, Dialog
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         label="取消数据源订阅"
-        overlayClassName="fixed inset-0 z-[60] flex items-end justify-center bg-overlay px-2 pt-4 backdrop-blur-sm sm:items-center sm:p-4"
-        className="max-h-[calc(100dvh-1rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface-light p-5 text-ink shadow-floating sm:max-h-[90dvh] sm:rounded-2xl"
+        overlayClassName="fixed inset-0 z-[60] flex items-end justify-center bg-overlay px-2 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center sm:px-4 sm:pb-4"
+        className="max-h-[calc(100dvh-1rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface-light px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink shadow-floating sm:max-h-[90dvh] sm:rounded-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-lg font-semibold">取消订阅「{deleteTarget?.name}」？</h3>

@@ -1,4 +1,5 @@
 import "../globals.css";
+import { THEME_COLORS } from "@/lib/constants";
 import { geist, notoSansSC, notoSerifSC } from "@/app/fonts";
 import { ThemeScript, ThemeSync } from "@/components/ThemeProvider";
 import { PwaRegistration } from "@/components/PwaRegistration";
@@ -29,7 +30,10 @@ export const viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#f5f4f0",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_COLORS.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLORS.dark },
+  ],
   colorScheme: "light dark",
 };
 
@@ -46,7 +50,7 @@ export default function RootLayout({ children }) {
       </head>
       <body className="bg-background-light text-ink min-h-dvh flex flex-col selection:bg-primary selection:text-on-primary">
         <ThemeSync />
-        <main className="flex-1 flex flex-col items-center w-full px-4 md:px-8 pb-12">
+        <main className="flex-1 flex flex-col items-center w-full px-4 md:px-8 pt-[env(safe-area-inset-top)] pb-12">
           {children}
         </main>
         <PwaRegistration />

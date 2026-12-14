@@ -103,7 +103,7 @@ const Modal = ({ isOpen, onClose, title, initialFocusSelector, children }) => {
       closeOnBackdrop={false}
       labelledBy={titleId}
       initialFocusSelector={initialFocusSelector}
-      overlayClassName="fixed inset-0 z-[60] flex items-end justify-center bg-overlay px-2 pt-4 backdrop-blur-sm sm:items-center sm:p-4"
+      overlayClassName="fixed inset-0 z-[60] flex items-end justify-center bg-overlay px-2 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center sm:px-4 sm:pb-4"
       className="flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-surface-light text-ink shadow-soft sm:max-h-[90dvh] sm:rounded-2xl"
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2.5 sm:px-5">

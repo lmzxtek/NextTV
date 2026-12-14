@@ -120,7 +120,7 @@ export function Navbar() {
 
   return (
     <>
-      <div className="sticky top-0 z-50 w-full border-b border-line bg-background-light/95 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+      <div className="app-titlebar">
         <header className="relative max-w-[1504px] mx-auto flex h-16 items-center justify-between gap-3 px-4 sm:px-6 xl:px-8">
           <Link
             href="/"

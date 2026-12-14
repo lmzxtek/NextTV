@@ -598,6 +598,26 @@ input[type="search"]::-webkit-search-decoration {
   }
 }
 
+/* 全站标题栏：统一毛玻璃观感；viewport-fit=cover 下用安全区避开状态栏/刘海，
+   Android PWA fullscreen 时 safe-area-inset-top 为 0，标题栏自然贴顶。 */
+.app-titlebar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  width: 100%;
+  padding-top: env(safe-area-inset-top);
+  border-bottom: 1px solid var(--color-line);
+  background: var(--glass-bar-background);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .app-titlebar {
+    background: var(--color-background-light);
+  }
+}
+
 /* ===== Dropdown Animations ===== */
 @keyframes dropdownSlideDown {
   from {

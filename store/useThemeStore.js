@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { THEME_COLORS } from "@/lib/constants";
 
 export const THEME_STORAGE_KEY = "nexttv-theme";
 export const THEME_MODES = ["light", "dark", "system"];
@@ -33,10 +34,11 @@ export function applyTheme(resolvedTheme, animate = false) {
   root.classList.toggle("dark", resolvedTheme === "dark");
   root.style.colorScheme = resolvedTheme;
 
-  const themeColor = document.querySelector('meta[name="theme-color"]');
-  if (themeColor) {
-    themeColor.setAttribute("content", resolvedTheme === "dark" ? "#17191c" : "#f5f4f0");
-  }
+  const themeColor = THEME_COLORS[resolvedTheme === "dark" ? "dark" : "light"];
+  // 布局输出带 media 的多个 theme-color；用户主题需覆盖全部，避免标题栏与页面不一致。
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    meta.setAttribute("content", themeColor);
+  });
 }
 
 export const useThemeStore = create(

@@ -266,7 +266,7 @@ export default function Home() {
         onClose={() => setShowTagModal(false)}
         labelledBy="tag-modal-title"
         initialFocusSelector='input[name="tagName"]'
-        overlayClassName="fixed inset-0 bg-overlay backdrop-blur-md flex items-end sm:items-center justify-center z-[60]"
+        overlayClassName="fixed inset-0 bg-overlay backdrop-blur-md flex items-end sm:items-center justify-center z-[60] pt-[env(safe-area-inset-top)]"
         className="glass-panel relative flex flex-col rounded-t-3xl sm:rounded-2xl px-5 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6 max-w-md w-full sm:mx-4 max-h-[85dvh] sm:max-h-[90vh] overflow-hidden outline-none"
       >
             <div className="sheet-handle sm:hidden mb-2" aria-hidden="true" />

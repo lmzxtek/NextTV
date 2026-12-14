@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { THEME_COLORS } from "@/lib/constants";
 import {
   applyTheme,
   getSystemTheme,
   useThemeStore,
 } from "@/store/useThemeStore";
 
-const themeInitScript = `(function(){try{var saved=JSON.parse(localStorage.getItem("nexttv-theme"));var mode=saved&&saved.state&&saved.state.mode;if(["light","dark","system"].indexOf(mode)===-1)mode="system";var dark=mode==="dark"||(mode==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",dark);document.documentElement.style.colorScheme=dark?"dark":"light";}catch(e){var systemDark=window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",systemDark);document.documentElement.style.colorScheme=systemDark?"dark":"light";}})();`;
+const themeInitScript = `(function(){try{var saved=JSON.parse(localStorage.getItem("nexttv-theme"));var mode=saved&&saved.state&&saved.state.mode;if(["light","dark","system"].indexOf(mode)===-1)mode="system";var dark=mode==="dark"||(mode==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",dark);document.documentElement.style.colorScheme=dark?"dark":"light";var metas=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<metas.length;i++)metas[i].setAttribute("content",dark?${JSON.stringify(THEME_COLORS.dark)}:${JSON.stringify(THEME_COLORS.light)});}catch(e){var systemDark=window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",systemDark);document.documentElement.style.colorScheme=systemDark?"dark":"light";}})();`;
 
 export function ThemeScript() {
   return <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />;
