@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { AnimatedDialog } from "@/components/AnimatedDialog";
 import { Select } from "@/components/Select";
 import { SubscriptionPanel } from "@/components/SubscriptionPanel";
@@ -141,6 +141,7 @@ export default function Settings() {
     setAdFilterRules,
     resetAdFilterConfig,
     refreshAdFilterRules,
+    startAdFilterRulesAutoRefresh,
   } = useSettingsStore();
 
   const [activeSection, setActiveSection] = useState("video");
@@ -155,6 +156,11 @@ export default function Settings() {
   const [adNotice, setAdNotice] = useState(null);
   const [adDomainsText, setAdDomainsText] = useState(() => (adFilterConfig.customAdDomains || []).join("\n"));
   const [safeDomainsText, setSafeDomainsText] = useState(() => (adFilterConfig.customSafeDomains || []).join("\n"));
+
+  // 打开设置页时恢复定时更新（开关由 setAdFilterConfig 立即启动）
+  useEffect(() => {
+    if (adFilterConfig.autoUpdateAdRules) startAdFilterRulesAutoRefresh();
+  }, [adFilterConfig.autoUpdateAdRules, startAdFilterRulesAutoRefresh]);
 
   // Form state for video sources
   const [videoForm, setVideoForm] = useState({
@@ -562,6 +568,26 @@ export default function Settings() {
                 </label>
               </div>
 
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
+                <div>
+                  <label htmlFor="settings-adfilter-structured" className="text-sm font-medium">结构化规则匹配</label>
+                  <p className="mt-1 text-xs leading-5 text-muted">按主机名、路径、参数和广告分片命名识别常见广告类型，降低整串匹配误杀。</p>
+                </div>
+                <label htmlFor="settings-adfilter-structured" className="inline-flex h-11 w-10 cursor-pointer items-center">
+                  <input
+                    id="settings-adfilter-structured"
+                    type="checkbox"
+                    role="switch"
+                    className="peer sr-only"
+                    checked={adFilterConfig.enableStructuredRules}
+                    onChange={(e) => setAdFilterConfig({ enableStructuredRules: e.target.checked })}
+                  />
+                  <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-control-border peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary-dark peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-light">
+                    <span className={`absolute left-1 top-1 size-4 rounded-full ${adFilterConfig.enableStructuredRules ? "translate-x-4 bg-on-primary" : "translate-x-0 bg-surface-light"}`} />
+                  </span>
+                </label>
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="settings-adfilter-min-duration" className="mb-1 block text-sm font-medium">广告最短时长（秒）</label>
@@ -613,6 +639,20 @@ export default function Settings() {
                   />
                   <p className="mt-1 text-xs leading-5 text-muted">删除时长占比超过此值时自动回退为仅域名规则。</p>
                 </div>
+                <div>
+                  <label htmlFor="settings-adfilter-max-skip" className="mb-1 block text-sm font-medium">时间跳过上限（秒）</label>
+                  <input
+                    id="settings-adfilter-max-skip"
+                    type="number"
+                    min="0"
+                    max="3600"
+                    step="10"
+                    className={fieldClassName}
+                    value={adFilterConfig.maxAutoSkipDuration}
+                    onChange={(e) => setAdFilterConfig({ maxAutoSkipDuration: e.target.value })}
+                  />
+                  <p className="mt-1 text-xs leading-5 text-muted">原生播放下超过此时长的广告区间保留不跳，避免误判导致长正片不可跳转。</p>
+                </div>
               </div>
 
               <div>
@@ -661,10 +701,32 @@ export default function Settings() {
                     立即更新
                   </button>
                 </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-center">
+                  <div>
+                    <label htmlFor="settings-adfilter-auto-update" className="text-sm font-medium">每小时自动更新</label>
+                    <p className="mt-1 text-xs leading-5 text-muted">仅配置地址且开启后才会定时请求；使用 ETag 避免重复下载。</p>
+                  </div>
+                  <label htmlFor="settings-adfilter-auto-update" className="inline-flex h-11 w-10 cursor-pointer items-center">
+                    <input
+                      id="settings-adfilter-auto-update"
+                      type="checkbox"
+                      role="switch"
+                      className="peer sr-only"
+                      checked={adFilterConfig.autoUpdateAdRules}
+                      onChange={(e) => setAdFilterConfig({ autoUpdateAdRules: e.target.checked })}
+                    />
+                    <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-control-border peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary-dark peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-light">
+                      <span className={`absolute left-1 top-1 size-4 rounded-full ${adFilterConfig.autoUpdateAdRules ? "translate-x-4 bg-on-primary" : "translate-x-0 bg-surface-light"}`} />
+                    </span>
+                  </label>
+                </div>
                 {adFilterConfig.remoteRulesUpdatedAt > 0 && (
                   <p className="mt-2 text-xs leading-5 text-muted">
-                    上次更新：{new Date(adFilterConfig.remoteRulesUpdatedAt).toLocaleString()} · 广告域名 {adFilterConfig.remoteAdDomains.length} 条 · 白名单 {adFilterConfig.remoteSafeDomains.length} 条
+                    上次更新：{new Date(adFilterConfig.remoteRulesUpdatedAt).toLocaleString()} · 广告域名 {adFilterConfig.remoteAdDomains.length} 条 · 白名单 {adFilterConfig.remoteSafeDomains.length} 条{adFilterConfig.remoteRulesVersion ? ` · 版本 ${adFilterConfig.remoteRulesVersion}` : ""}
                   </p>
+                )}
+                {adFilterConfig.remoteRulesError && (
+                  <p role="status" className="mt-1 text-xs leading-5 text-danger">更新失败（已保留现有规则）：{adFilterConfig.remoteRulesError}</p>
                 )}
               </div>
             </div>

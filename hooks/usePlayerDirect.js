@@ -133,6 +133,11 @@ export function usePlayerDirect({
     });
   }, []);
 
+  // 远程广告规则：开启自动更新后每小时静默刷新（未开启时无网络请求）
+  useEffect(() => {
+    useSettingsStore.getState().startAdFilterRulesAutoRefresh();
+  }, []);
+
   // 接收广告时间区间：HLS.js 已改写播放列表时不启用；原生 HLS 时按区间跳过
   useEffect(() => onAdRanges((ranges) => adSkipRef.current.setRanges(ranges)), []);
 

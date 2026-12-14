@@ -3,23 +3,33 @@
 import {create} from "zustand";
 import {persist} from "zustand/middleware";
 import {DEFAULT_VIDEO_SOURCES, DEFAULT_DANMAKU_SOURCES} from "../lib/constants";
+import {fetchRemoteAdRules} from "../lib/adRules";
 import {useSubscriptionsStore} from "./useSubscriptionsStore";
+
+let adRulesRefreshTimer = null;
 
 /** 广告过滤高级配置默认值（enabled 主开关沿用 blockAdEnabled） */
 const DEFAULT_AD_FILTER_SETTINGS = {
   enableDomainRule: true,
   enableHeuristicRule: true,
+  enableStructuredRules: true,
   minAdDuration: 3,
   maxAdDuration: 120,
   maxConsecutiveAdSegments: 15,
+  maxAutoSkipDuration: 120,
   maxRemovalRatio: 0.35,
   stripDiscontinuity: true,
   customAdDomains: [],
   customSafeDomains: [],
   remoteAdDomains: [],
   remoteSafeDomains: [],
+  remoteForceAdDomains: [],
   remoteRulesUrl: "",
   remoteRulesUpdatedAt: 0,
+  remoteRulesVersion: "",
+  remoteRulesEtag: "",
+  remoteRulesError: "",
+  autoUpdateAdRules: false,
 };
 
 /** 将导入/持久化的配置规整为安全可用的结构 */
@@ -42,6 +52,7 @@ function mergeAdFilterSettings(raw) {
   return {
     enableDomainRule: bool(raw.enableDomainRule, base.enableDomainRule),
     enableHeuristicRule: bool(raw.enableHeuristicRule, base.enableHeuristicRule),
+    enableStructuredRules: bool(raw.enableStructuredRules, base.enableStructuredRules),
     minAdDuration: num(raw.minAdDuration, base.minAdDuration, 0, 600),
     maxAdDuration: num(raw.maxAdDuration, base.maxAdDuration, 1, 3600),
     maxConsecutiveAdSegments: num(
@@ -50,12 +61,14 @@ function mergeAdFilterSettings(raw) {
       1,
       500,
     ),
+    maxAutoSkipDuration: num(raw.maxAutoSkipDuration, base.maxAutoSkipDuration, 0, 3600),
     maxRemovalRatio: num(raw.maxRemovalRatio, base.maxRemovalRatio, 0.05, 1),
     stripDiscontinuity: bool(raw.stripDiscontinuity, base.stripDiscontinuity),
     customAdDomains: list(raw.customAdDomains),
     customSafeDomains: list(raw.customSafeDomains),
     remoteAdDomains: list(raw.remoteAdDomains),
     remoteSafeDomains: list(raw.remoteSafeDomains),
+    remoteForceAdDomains: list(raw.remoteForceAdDomains),
     remoteRulesUrl:
       typeof raw.remoteRulesUrl === "string" ? raw.remoteRulesUrl.trim() : "",
     remoteRulesUpdatedAt: num(
@@ -64,6 +77,19 @@ function mergeAdFilterSettings(raw) {
       0,
       Number.MAX_SAFE_INTEGER,
     ),
+    remoteRulesVersion:
+      typeof raw.remoteRulesVersion === "string"
+        ? raw.remoteRulesVersion.slice(0, 64)
+        : "",
+    remoteRulesEtag:
+      typeof raw.remoteRulesEtag === "string"
+        ? raw.remoteRulesEtag.slice(0, 256)
+        : "",
+    remoteRulesError:
+      typeof raw.remoteRulesError === "string"
+        ? raw.remoteRulesError.slice(0, 256)
+        : "",
+    autoUpdateAdRules: bool(raw.autoUpdateAdRules, base.autoUpdateAdRules),
   };
 }
 
@@ -89,13 +115,15 @@ export const useSettingsStore = create(
       setSkipConfig: (config) => set({skipConfig: config}),
 
       // 广告过滤高级配置：局部更新并做类型规整
-      setAdFilterConfig: (patch) =>
+      setAdFilterConfig: (patch) => {
         set((state) => ({
           adFilterConfig: normalizeAdFilterSettings({
             ...state.adFilterConfig,
             ...patch,
           }),
-        })),
+        }));
+        if (patch?.autoUpdateAdRules) get().startAdFilterRulesAutoRefresh();
+      },
 
       // 直接替换自定义规则（设置页文本域使用）
       setAdFilterRules: ({adDomains, safeDomains}) =>
@@ -112,62 +140,89 @@ export const useSettingsStore = create(
         set({adFilterConfig: {...DEFAULT_AD_FILTER_SETTINGS}}),
 
       /**
-       * 从远程 URL 拉取规则（JSON: {adDomains:[], safeDomains:[]}）。
-       * 失败不会影响现有规则，仅记录日志并返回结果供 UI 提示。
+       * 从远程 URL 拉取并校验规则。304/网络失败均保留现有规则，
+       * 仅更新状态字段供 UI 提示，绝不让规则源影响播放。
        */
-      refreshAdFilterRules: async () => {
-        const url = get().adFilterConfig.remoteRulesUrl;
-        if (!url || !/^https?:\/\//i.test(url)) {
-          return {ok: false, reason: "invalid-url"};
-        }
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
-        try {
-          const response = await fetch(url, {
-            cache: "no-store",
-            signal: controller.signal,
-          });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const data = await response.json();
-          const toList = (value) =>
-            Array.isArray(value)
-              ? value
-                .filter((item) => typeof item === "string" && item.trim())
-                .map((item) => item.trim().toLowerCase())
-              : [];
-          const remoteAdDomains = toList(
-            data.adDomains ?? data.adDomainPatterns ?? data.ad_domain_patterns,
-          );
-          const remoteSafeDomains = toList(
-            data.safeDomains ?? data.safe_domains,
-          );
-          if (!remoteAdDomains.length && !remoteSafeDomains.length) {
-            throw new Error("远程规则为空");
+      refreshAdFilterRules: async (options = {}) => {
+        const config = get().adFilterConfig;
+        const result = await fetchRemoteAdRules(config.remoteRulesUrl, {
+          etag: config.remoteRulesEtag,
+        });
+        if (!result.ok) {
+          if (!options.silent) {
+            console.warn("[adFilter] 远程规则更新失败:", result.reason);
           }
           set((state) => ({
             adFilterConfig: {
               ...state.adFilterConfig,
-              remoteAdDomains,
-              remoteSafeDomains,
+              remoteRulesError: result.reason,
+            },
+          }));
+          return {ok: false, reason: result.reason};
+        }
+
+        if (result.notModified) {
+          set((state) => ({
+            adFilterConfig: {
+              ...state.adFilterConfig,
+              remoteRulesError: "",
               remoteRulesUpdatedAt: Date.now(),
             },
           }));
-          console.log("[adFilter] 远程规则更新成功", {
-            url,
-            adDomains: remoteAdDomains.length,
-            safeDomains: remoteSafeDomains.length,
-          });
           return {
             ok: true,
-            adDomains: remoteAdDomains.length,
-            safeDomains: remoteSafeDomains.length,
+            notModified: true,
+            adDomains: config.remoteAdDomains.length,
+            safeDomains: config.remoteSafeDomains.length,
           };
-        } catch (error) {
-          console.warn("[adFilter] 远程规则更新失败:", error?.message || error);
-          return {ok: false, reason: error?.message || "unknown"};
-        } finally {
-          clearTimeout(timer);
         }
+
+        const {adDomains, safeDomains, forceAdDomains, version} = result.rules;
+        set((state) => ({
+          adFilterConfig: {
+            ...state.adFilterConfig,
+            remoteAdDomains: adDomains,
+            remoteSafeDomains: safeDomains,
+            remoteForceAdDomains: forceAdDomains,
+            remoteRulesVersion: version,
+            remoteRulesEtag: result.etag,
+            remoteRulesUpdatedAt: Date.now(),
+            remoteRulesError: "",
+          },
+        }));
+        if (!options.silent) {
+          console.log("[adFilter] 远程规则更新成功", {
+            url: config.remoteRulesUrl,
+            version,
+            adDomains: adDomains.length,
+            safeDomains: safeDomains.length,
+          });
+        }
+        return {
+          ok: true,
+          version,
+          adDomains: adDomains.length,
+          safeDomains: safeDomains.length,
+        };
+      },
+
+      /** 每小时静默刷新一次；未开启自动更新或未配置 URL 时不做网络请求 */
+      startAdFilterRulesAutoRefresh: () => {
+        if (adRulesRefreshTimer) return;
+        adRulesRefreshTimer = setInterval(() => {
+          const {autoUpdateAdRules, remoteRulesUrl} = get().adFilterConfig;
+          if (!autoUpdateAdRules || !remoteRulesUrl) return;
+          void get().refreshAdFilterRules({silent: true});
+        }, 60 * 60 * 1000);
+        if (typeof adRulesRefreshTimer.unref === "function") {
+          adRulesRefreshTimer.unref();
+        }
+      },
+
+      stopAdFilterRulesAutoRefresh: () => {
+        if (!adRulesRefreshTimer) return;
+        clearInterval(adRulesRefreshTimer);
+        adRulesRefreshTimer = null;
       },
 
       // 一键开关所有弹幕源
