@@ -12,7 +12,15 @@ import { MovieCard } from "@/components/MovieCard";
 import { SkeletonCard } from "@/components/SkeletonCard";
 import { Pagination } from "@/components/Pagination";
 import { Select } from "@/components/Select";
-import { MaterialSymbolsVideoLibraryOutlineRounded } from "@/components/icons";
+import {
+  MaterialSymbolsVideoLibraryOutlineRounded,
+  MaterialSymbolsChevronLeftRounded,
+  MaterialSymbolsChevronRightRounded,
+} from "@/components/icons";
+
+const SOURCE_NAV_BUTTON_CLASS = "ui-button ui-icon-button btn-press rounded-xl transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out";
+const SOURCE_NAV_BUTTON_ENABLED = "border-line/70 bg-surface-light/80 text-primary-dark shadow-soft hover:-translate-y-px hover:border-primary/50 hover:bg-primary-soft hover:shadow-[var(--shadow-floating)]";
+const SOURCE_NAV_BUTTON_DISABLED = "cursor-not-allowed border-line/50 bg-surface-active/40 text-muted/50 shadow-none";
 
 export default function SourceBrowsePage() {
   return (
@@ -38,6 +46,7 @@ function SourceBrowseContent() {
   const [videoError, setVideoError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const horizontalListRef = useHorizontalWheelScroll();
+  const sourceNavClickTimerRef = useRef(null);
 
   const [totalPages, setTotalPages] = useState(1);
 
@@ -45,6 +54,9 @@ function SourceBrowseContent() {
   const selectedSource = activeSources.find((source) => source.key === sourceParam);
   const activeSource = selectedSource ?? activeSources[0];
   const activeSourceId = activeSource?.id ?? null;
+  const activeSourceIndex = activeSources.findIndex((source) => source.id === activeSourceId);
+  const hasPrevSource = activeSourceIndex > 0;
+  const hasNextSource = activeSourceIndex >= 0 && activeSourceIndex < activeSources.length - 1;
   const invalidSource = Boolean(sourceParam) && !selectedSource;
   const activeCategoryId = invalidSource ? "all" : searchParams.get("category") || "all";
   const pageParam = Number(searchParams.get("page"));
@@ -62,6 +74,7 @@ function SourceBrowseContent() {
     loadedView?.retryKey !== retryKey
   );
   useBrowseScrollRestoration(!isLoading && (!sourceUrl || Boolean(currentSourceInfo)));
+  useEffect(() => () => clearTimeout(sourceNavClickTimerRef.current), []);
 
   function changeView(sourceKey, categoryId, nextPage) {
     const params = new URLSearchParams(searchParams);
@@ -71,6 +84,24 @@ function SourceBrowseContent() {
     if (nextPage <= 1) params.delete("page");
     else params.set("page", String(nextPage));
     pushBrowseRoute(router, `/source-browse?${params.toString()}`, { scroll: false });
+  }
+
+  function changeSourceByIndex(index) {
+    const source = activeSources[index];
+    if (source) changeView(source.key, "all", 1);
+  }
+
+  // 单击延迟执行，双击时取消切换，避免两种操作互相触发
+  function handleSourceNavClick(index) {
+    if (index < 0 || index >= activeSources.length) return;
+    clearTimeout(sourceNavClickTimerRef.current);
+    sourceNavClickTimerRef.current = setTimeout(() => changeSourceByIndex(index), 240);
+  }
+
+  // 双击跳到源列表首尾；先取消单击的延迟切换，避免连续切两次
+  function handleSourceNavDoubleClick(index) {
+    clearTimeout(sourceNavClickTimerRef.current);
+    changeSourceByIndex(index);
   }
 
   // Fetch categories and total info when source changes
@@ -176,6 +207,30 @@ function SourceBrowseContent() {
           <h1 className="shrink-0 text-2xl font-semibold leading-8 text-ink">源浏览</h1>
           {activeSource && (
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+              <div className="flex shrink-0 items-center gap-1" role="group" aria-label="切换视频源">
+                <button
+                  type="button"
+                  className={`${SOURCE_NAV_BUTTON_CLASS} ${hasPrevSource ? SOURCE_NAV_BUTTON_ENABLED : SOURCE_NAV_BUTTON_DISABLED}`}
+                  disabled={!hasPrevSource}
+                  onClick={() => handleSourceNavClick(activeSourceIndex - 1)}
+                  onDoubleClick={() => handleSourceNavDoubleClick(0)}
+                  aria-label="上一个视频源"
+                  title="上一个视频源（双击跳到第一个）"
+                >
+                  <MaterialSymbolsChevronLeftRounded className="text-xl" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`${SOURCE_NAV_BUTTON_CLASS} ${hasNextSource ? SOURCE_NAV_BUTTON_ENABLED : SOURCE_NAV_BUTTON_DISABLED}`}
+                  disabled={!hasNextSource}
+                  onClick={() => handleSourceNavClick(activeSourceIndex + 1)}
+                  onDoubleClick={() => handleSourceNavDoubleClick(activeSources.length - 1)}
+                  aria-label="下一个视频源"
+                  title="下一个视频源（双击跳到最后一个）"
+                >
+                  <MaterialSymbolsChevronRightRounded className="text-xl" aria-hidden="true" />
+                </button>
+              </div>
               <label htmlFor="source-browse-source" className="sr-only">视频源</label>
               <Select
                 id="source-browse-source"
