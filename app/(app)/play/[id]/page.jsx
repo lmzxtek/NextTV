@@ -21,7 +21,15 @@ import {
   MaterialSymbolsPlayArrowRounded,
   MaterialSymbolsContentCopyRounded,
   MaterialSymbolsCheckRounded,
+  MaterialSymbolsPublic,
 } from "@/components/icons";
+
+// 播放链接气泡：显示时长与位置约束集中配置，便于调整
+const PLAY_URL_POPOVER_DURATION = 5000;
+const PLAY_URL_POPOVER_GAP = 8;
+const PLAY_URL_POPOVER_EDGE = 12;
+const PLAY_URL_POPOVER_MIN_WIDTH = 220;
+const PLAY_URL_POPOVER_MAX_WIDTH = 384;
 
 const DanmakuSearchModal = dynamic(
   () => import("@/components/DanmakuSearchModal").then((m) => m.DanmakuSearchModal),
@@ -45,13 +53,82 @@ function PlayerContent() {
   const [showDanmakuModal, setShowDanmakuModal] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState(null);
+  const [playUrlOpen, setPlayUrlOpen] = useState(false);
+  const [playUrlPopoverPos, setPlayUrlPopoverPos] = useState(null);
   const horizontalListRef = useHorizontalWheelScroll();
   const loadManualDanmakuRef = useRef(null);
   const copyFeedbackTimerRef = useRef(null);
+  const playUrlPopoverRef = useRef(null);
   const { videoDetail, doubanActors, loading, error } = useVideoData(id, source, setCurrentEpisodeIndex);
 
   useLayoutEffect(() => () => setShowDanmakuModal(false), []);
   useEffect(() => () => clearTimeout(copyFeedbackTimerRef.current), []);
+
+  // 点击外部或按 Esc 关闭播放链接气泡
+  useEffect(() => {
+    if (!playUrlOpen) return;
+    const onPointerDown = (event) => {
+      if (!playUrlPopoverRef.current?.contains(event.target)) {
+        setPlayUrlOpen(false);
+      }
+    };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setPlayUrlOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [playUrlOpen]);
+
+  // 气泡显示指定时长后自动隐藏，再次打开会重新计时
+  useEffect(() => {
+    if (!playUrlOpen) return;
+    const timer = setTimeout(() => setPlayUrlOpen(false), PLAY_URL_POPOVER_DURATION);
+    return () => clearTimeout(timer);
+  }, [playUrlOpen]);
+
+  // 气泡固定定位在按钮左侧：watch-card 有 overflow:hidden，fixed 可避免被裁切
+  const updatePlayUrlPopoverPos = useCallback(() => {
+    const trigger = playUrlPopoverRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const gap = PLAY_URL_POPOVER_GAP;
+    const edge = PLAY_URL_POPOVER_EDGE;
+    const maxWidth = Math.min(PLAY_URL_POPOVER_MAX_WIDTH, window.innerWidth - edge * 2);
+    const leftSpace = rect.left - gap - edge;
+    if (leftSpace >= PLAY_URL_POPOVER_MIN_WIDTH) {
+      const width = Math.min(maxWidth, leftSpace);
+      setPlayUrlPopoverPos({ left: rect.left - gap - width, top: rect.top + rect.height / 2, width, placement: "left" });
+      return;
+    }
+    // 左侧空间不足时移到按钮下方，避免遮挡同排按钮
+    setPlayUrlPopoverPos({
+      left: Math.max(edge, Math.min(rect.left, window.innerWidth - maxWidth - edge)),
+      top: rect.bottom + gap,
+      width: maxWidth,
+      placement: "below",
+    });
+  }, []);
+
+  const handleTogglePlayUrl = useCallback(() => {
+    const next = !playUrlOpen;
+    if (next) updatePlayUrlPopoverPos();
+    setPlayUrlOpen(next);
+  }, [playUrlOpen, updatePlayUrlPopoverPos]);
+
+  // 气泡展开时跟随窗口尺寸与滚动更新位置
+  useEffect(() => {
+    if (!playUrlOpen) return;
+    window.addEventListener("resize", updatePlayUrlPopoverPos);
+    window.addEventListener("scroll", updatePlayUrlPopoverPos, true);
+    return () => {
+      window.removeEventListener("resize", updatePlayUrlPopoverPos);
+      window.removeEventListener("scroll", updatePlayUrlPopoverPos, true);
+    };
+  }, [playUrlOpen, updatePlayUrlPopoverPos]);
 
   const handleDanmakuEpisodeConfirm = useCallback((episodeId) => {
     loadManualDanmakuRef.current?.(episodeId);
@@ -138,41 +215,69 @@ function PlayerContent() {
                 {episodeCount > 1 && <span>共 {episodeCount} 集</span>}
                 <span className="rounded-md bg-surface-active px-2 py-0.5">{videoDetail.source_name || source}</span>
               </div>
-              <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-surface-active/60 px-2.5 py-1.5 text-xs text-muted sm:px-3">
-                <span className="shrink-0">播放链接</span>
-                {playUrl ? (
-                  <a
-                    href={playUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={playUrl}
-                    data-player-shortcut-exempt
-                    className="min-w-0 max-w-full break-all font-medium text-primary-dark underline decoration-primary-dark/40 underline-offset-2 transition-colors hover:decoration-primary-dark focus-visible:ring-2 focus-visible:ring-primary-dark focus-visible:ring-offset-2 focus-visible:ring-offset-surface-light"
-                  >
-                    {playUrl}
-                  </a>
-                ) : (
-                  <span>暂无播放链接</span>
-                )}
-                <button
-                  type="button"
-                  onClick={handleCopyPlayUrl}
-                  disabled={!playUrl}
-                  data-player-shortcut-exempt
-                  aria-label="复制播放链接"
-                  className="ui-button min-h-8 border-0 bg-transparent px-2 text-muted hover:bg-background-light hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {feedbackText === "已复制" ? (
-                    <MaterialSymbolsCheckRounded className="text-base" aria-hidden="true" />
-                  ) : (
-                    <MaterialSymbolsContentCopyRounded className="text-base" aria-hidden="true" />
-                  )}
-                  <span className="text-xs">{feedbackText || "复制"}</span>
-                </button>
-                <span role="status" aria-live="polite" className="sr-only">{feedbackText}</span>
-              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="shrink-0" ref={playUrlPopoverRef}>
+                <button
+                  type="button"
+                  onClick={handleTogglePlayUrl}
+                  aria-controls="play-url-popover"
+                  aria-expanded={playUrlOpen}
+                  aria-haspopup="dialog"
+                  title={playUrlOpen ? "收起播放链接" : "查看播放链接"}
+                  className={`ui-button btn-press ${playUrlOpen ? "ui-button-primary" : ""}`}
+                >
+                  <MaterialSymbolsPublic className="text-lg" aria-hidden="true" />
+                  链接
+                </button>
+                {playUrlOpen && playUrlPopoverPos && (
+                  <div
+                    id="play-url-popover"
+                    role="dialog"
+                    aria-label="播放链接"
+                    data-player-shortcut-exempt
+                    className="dropdown-enter fixed z-[60] flex h-11 items-center gap-2 rounded-xl border border-line bg-surface-active/95 px-2.5 text-xs text-muted backdrop-blur-sm"
+                    style={{
+                      left: playUrlPopoverPos.left,
+                      top: playUrlPopoverPos.top,
+                      width: playUrlPopoverPos.width,
+                      translate: playUrlPopoverPos.placement === "below" ? "0 0" : "0 -50%",
+                      boxShadow: "var(--shadow-floating)",
+                    }}
+                  >
+                    <MaterialSymbolsPublic className="shrink-0 text-base text-primary-dark" aria-hidden="true" />
+                    {playUrl ? (
+                      <a
+                        href={playUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={playUrl}
+                        data-player-shortcut-exempt
+                        className="min-w-0 flex-1 truncate font-medium text-primary-dark underline decoration-primary-dark/40 underline-offset-2 transition-colors hover:decoration-primary-dark focus-visible:ring-2 focus-visible:ring-primary-dark focus-visible:ring-offset-2 focus-visible:ring-offset-surface-active"
+                      >
+                        {playUrl}
+                      </a>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate">暂无播放链接</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCopyPlayUrl}
+                      disabled={!playUrl}
+                      data-player-shortcut-exempt
+                      aria-label="复制播放链接"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-background-light hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {feedbackText === "已复制" ? (
+                        <MaterialSymbolsCheckRounded className="text-lg" aria-hidden="true" />
+                      ) : (
+                        <MaterialSymbolsContentCopyRounded className="text-lg" aria-hidden="true" />
+                      )}
+                    </button>
+                    <span role="status" aria-live="polite" className="sr-only">{feedbackText}</span>
+                  </div>
+                )}
+              </div>
               <FavoriteButton source={source} id={id} videoDetail={videoDetail} showLabel />
               <button type="button" className="ui-button btn-press" onClick={() => setShowDanmakuModal(true)} title="手动搜索并匹配弹幕" aria-label="手动搜索弹幕">
                 <span aria-hidden="true" className="flex size-5 items-center justify-center rounded border border-muted/40 text-xs text-muted">弹</span>

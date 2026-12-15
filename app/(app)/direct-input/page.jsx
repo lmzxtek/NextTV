@@ -42,7 +42,7 @@ export default function DirectInputPage() {
         <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); handlePlay(); }}>
           <div>
             <label htmlFor="stream-url" className="block text-sm font-medium text-ink mb-2">
-              播放链接 <span aria-hidden="true" className="text-danger">*</span>
+              链接 <span aria-hidden="true" className="text-danger">*</span>
             </label>
             <input
               id="stream-url"
